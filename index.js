@@ -11,7 +11,6 @@ import cartRoutes from "./routes/cart.js";
 import contactRoutes from "./routes/contactRoutes.js";
 import orderRoutes from "./routes/orderRoutes.js";
 import nodemailer from "nodemailer";
-import open from "open"; // 🆕 Auto-open browser
 
 dotenv.config();
 const app = express();
@@ -21,19 +20,25 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // ✅ Middleware
-app.use(cors({ origin: "*", credentials: true }));
+app.use(
+  cors({
+    origin: "*", // allow all for now — tighten later if needed
+    credentials: true,
+  })
+);
 app.use(express.json());
 
-// ✅ Serve all frontend assets properly
-app.use("/css", express.static(path.join(__dirname, "frontend/css")));
-app.use("/js", express.static(path.join(__dirname, "frontend/js")));
-app.use("/images", express.static(path.join(__dirname, "frontend/images")));
-app.use("/", express.static(path.join(__dirname, "frontend/html")));
+// ✅ Serve frontend assets (for local dev only)
+if (process.env.NODE_ENV !== "production") {
+  app.use("/css", express.static(path.join(__dirname, "frontend/css")));
+  app.use("/js", express.static(path.join(__dirname, "frontend/js")));
+  app.use("/images", express.static(path.join(__dirname, "frontend/images")));
+  app.use("/", express.static(path.join(__dirname, "frontend/html")));
 
-// ✅ Home route (http://localhost:5000/)
-app.get("/", (req, res) => {
-  res.sendFile(path.join(__dirname, "frontend/html/index.html"));
-});
+  app.get("/", (req, res) => {
+    res.sendFile(path.join(__dirname, "frontend/html/index.html"));
+  });
+}
 
 // ✅ API routes
 app.use("/api/auth", authRoutes);
@@ -48,42 +53,47 @@ app.get("/api/health", (req, res) =>
   res.json({ status: "ok", timestamp: Date.now() })
 );
 
-// ✅ Fallback for non-API routes (optional, for SPAs)
+// ✅ Fallback for non-API routes (optional, for SPA)
 app.use((req, res, next) => {
   if (!req.path.startsWith("/api")) {
-    res.sendFile(path.join(__dirname, "frontend/html/index.html"));
-  } else {
-    next();
+    if (process.env.NODE_ENV !== "production") {
+      return res.sendFile(path.join(__dirname, "frontend/html/index.html"));
+    }
+    return res.status(404).json({ message: "Page not found" });
   }
+  next();
 });
 
-// ✅ Nodemailer setup
-const transporter = nodemailer.createTransport({
-  service: "gmail",
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS,
-  },
-});
+// ✅ Nodemailer setup (optional)
+if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
+  const transporter = nodemailer.createTransport({
+    service: "gmail",
+    auth: {
+      user: process.env.EMAIL_USER,
+      pass: process.env.EMAIL_PASS,
+    },
+  });
 
-transporter.verify((error) => {
-  if (error) {
-    console.error("❌ Nodemailer verification failed:", error);
-  } else {
-    console.log("✅ Nodemailer is ready to send emails!");
-  }
-});
+  transporter.verify((error) => {
+    if (error) {
+      console.error("❌ Nodemailer verification failed:", error);
+    } else {
+      console.log("✅ Nodemailer is ready to send emails!");
+    }
+  });
+} else {
+  console.warn("⚠️ Email credentials not set — skipping Nodemailer setup");
+}
 
 // ✅ Start server
-const PORT = process.env.PORT ;
+const PORT = process.env.PORT || 5000;
+
 connectDB()
-  .then(() =>
+  .then(() => {
     app.listen(PORT, () => {
-      console.log(`🚀 Server running on http://localhost:${PORT}`);
-      // 🆕 Automatically open browser to index.html
-      open(`http://localhost:${PORT}`);
-    })
-  )
+      console.log(`🚀 Server running on port ${PORT}`);
+    });
+  })
   .catch((err) => {
     console.error("❌ DB connection failed:", err);
     process.exit(1);
